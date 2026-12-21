@@ -23,5 +23,5 @@
   "agent_instructions": "AGENTS.md",
   "agent_guide": "docs/AI_AGENTS.md",
   "documentation_index": "llms.txt",
-  "limitations": ["Windows and llama.cpp only; no Ollama or LM Studio integration", "GPU metrics require NVIDIA nvidia-smi", "Context is approximate, not exact KV cache occupancy", "Timer starts at task observation", "Thinking status means prompt processing, not hidden reasoning", "Model switching terminates detected llama.cpp servers", "Diagnostic JSON may contain local model paths"]
+  "limitations": ["Windows and llama.cpp only; no Ollama or LM Studio integration", "GPU metrics require NVIDIA nvidia-smi", "Context is approximate, not exact KV cache occupancy", "Persistent work-session timer starts at first observed request; agent-task boundaries and earlier history are unknown", "Thinking status means prompt processing, not hidden reasoning", "Model switching terminates detected llama.cpp servers", "Diagnostic JSON may contain local model paths"]
 }

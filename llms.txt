@@ -15,7 +15,7 @@ Keywords: local LLM monitor, llama.cpp monitor, GGUF model switcher, Windows AI 
 
 ## Important limits
 
-Supports local llama-server.exe on Windows, not Ollama, LM Studio or cloud models. No MCP server or agent control API. GPU metrics require NVIDIA nvidia-smi. Context is an estimate, timer starts when a task is observed, and “thinking” means prompt processing. Switching models stops existing llama.cpp servers; do not interrupt user workloads for diagnostics.
+Supports local llama-server.exe on Windows, not Ollama, LM Studio or cloud models. No MCP server or agent control API. GPU metrics require NVIDIA nvidia-smi. Context is an estimate and “thinking” means prompt processing. The work-session timer starts at the first observed request, persists across requests, idle gaps and widget restarts, and resets manually or when the model process is unloaded/replaced. Agent-task boundaries and history before first observation are unavailable. Switching models stops existing llama.cpp servers; do not interrupt user workloads for diagnostics.
 
 ## Read-only inspection
 

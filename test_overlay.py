@@ -72,6 +72,45 @@ class BackendTests(unittest.TestCase):
         proc.wait.assert_called_once_with(timeout=20)
 
 
+class WorkTimerTests(unittest.TestCase):
+    def test_multiple_requests_idle_and_restart_keep_elapsed(self):
+        from work_timer import WorkTimer
+        server = dict(pid=42, created=10, state='Думает', task=1)
+        with patch('work_timer.time.time', return_value=1000) as wall, patch('work_timer.time.monotonic', return_value=100) as mono:
+            timer = WorkTimer()
+            timer.observe(server)
+            mono.return_value = 3700
+            timer.observe(dict(server, state='Запущена', task=-1))
+            self.assertEqual(timer.seconds(), 3600)
+            timer.observe(dict(server, state='Работает', task=99))
+            self.assertEqual(timer.seconds(), 3600)
+            saved = timer.dump()
+            wall.return_value = 4700
+            mono.return_value = 50
+            restored = WorkTimer(saved)
+            restored.observe(dict(server, state='Работает', task=100))
+            self.assertEqual(restored.seconds(), 3700)
+            restored.reset()
+            restored.observe(server)
+            self.assertEqual(restored.seconds(), 0)
+
+    def test_replaced_server_and_unload_reset_elapsed(self):
+        from work_timer import WorkTimer
+        server = dict(pid=42, created=10, state='Работает')
+        timer = WorkTimer()
+        timer.observe(server)
+        timer.started_monotonic -= 3600
+        timer.observe(dict(server, created=20))
+        self.assertLess(timer.seconds(), 2)
+        timer.observe(None)
+        self.assertIsNone(timer.seconds())
+        self.assertIsNone(timer.dump())
+
+    def test_invalid_saved_state_is_ignored(self):
+        from work_timer import WorkTimer
+        self.assertIsNone(WorkTimer(dict(server=[42, 1], started_at='invalid')).seconds())
+
+
 class UITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -110,17 +149,18 @@ class UITests(unittest.TestCase):
                           task=1, incoming=1200, outgoing=30, used=1230, capacity=24576)
             window.refresh(dict(profiles=[], servers=[server]))
             self.assertIn('1 230', window.context.text())
-            window.elapsed_start = main.time.monotonic()-83
+            window.work_timer.started_monotonic = main.time.monotonic()-83
             window.update_elapsed()
             self.assertIn('1:23', window.status.text())
             window.refresh(dict(profiles=[], servers=[dict(server, task=2)]))
-            self.assertIn('0:00', window.status.text())
+            self.assertIn('1:23', window.status.text())
             server = dict(server, task=-1, state='Запущена', incoming=None, outgoing=None, used=None)
             window.refresh(dict(profiles=[], servers=[server]))
-            self.assertIsNone(window.elapsed_start)
+            self.assertIsNotNone(window.work_timer.started_monotonic)
             self.assertIn('1 230', window.context.text())
             self.assertTrue(window.stop.isEnabled())
             window.refresh(dict(profiles=[], servers=[]))
+            self.assertIsNone(window.work_timer.started_monotonic)
             self.assertFalse(window.stop.isEnabled())
             window.setting_changed('scale', 175)
             window.setting_changed('opacity', 65)

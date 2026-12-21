@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBox
     QSystemTrayIcon, QMessageBox, QSizePolicy)
 import backend
 from character import MiniPerson
+from work_timer import WorkTimer
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = ROOT / 'settings.json'
@@ -95,8 +96,7 @@ class Overlay(QWidget):
         self.last_request = {}
         self.drag_start = None
         self.dialog = None
-        self.active_task = None
-        self.elapsed_start = None
+        self.work_timer = WorkTimer(self.settings.get('work_session'))
         self.state_text = ''
         self.setWindowTitle('Локальные модели')
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
@@ -165,6 +165,7 @@ class Overlay(QWidget):
         menu.addAction('Показать виджет', self.reveal)
         menu.addAction('Скрыть виджет', self.hide)
         menu.addAction('Настройки', self.open_settings)
+        menu.addAction('Сбросить общий таймер', self.reset_work_timer)
         menu.addSeparator()
         menu.addAction('Закрыть виджет', self.close)
         tray.setContextMenu(menu)
@@ -226,6 +227,7 @@ class Overlay(QWidget):
 
     def save(self):
         self.settings.update(x=self.x(), y=self.y())
+        self.settings['work_session'] = self.work_timer.dump()
         temp = SETTINGS.with_suffix('.tmp')
         temp.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding='utf-8')
         temp.replace(SETTINGS)
@@ -248,8 +250,7 @@ class Overlay(QWidget):
             details += 'Показатели видеокарты недоступны.'
         self.hardware.setToolTip(details)
         if data.get('error'):
-            self.elapsed_start = None
-            self.active_task = None
+            self.state_text = 'Нет связи'
             self.person.set_state('Нет связи')
             self.status.setText('● Нет связи')
             self.status.setToolTip(data['error'])
@@ -273,7 +274,9 @@ class Overlay(QWidget):
             self.stats.setText(f'Вх {number(stats.get("incoming"))}  ·  Вых {number(stats.get("outgoing"))}')
             self.tray.setToolTip(f'{p["name"]} · {p["state"]}')
             self.status.setToolTip('Думает: обработка входного контекста. Работает: генерация токенов.\n'
-                                   'Таймер: время с обнаружения текущей задачи виджетом.\n'
+                                   'Таймер: общее время работы, включая паузы между запросами.\n'
+                                   'Сохраняется при перезапуске виджета. Сброс — через ПКМ.\n'
+                                   'Границы задания агента сервер не сообщает.\n'
                                    + p.get('error', ''))
         else:
             self.name.setText('Модель  ▾')
@@ -283,10 +286,10 @@ class Overlay(QWidget):
         if not self.pending:
             state = p['state'] if p else 'Выгружена'
             self.state_text = state
-            task = (p['pid'], p['created'], p.get('task')) if p and state in ('Работает', 'Думает') else None
-            if task != self.active_task:
-                self.active_task = task
-                self.elapsed_start = time.monotonic() if task is not None else None
+            previous = self.work_timer.dump()
+            self.work_timer.observe(p)
+            if previous != self.work_timer.dump():
+                self.save()
             self.status.setText('● ' + state)
             self.update_elapsed()
             self.person.set_state(state)
@@ -296,9 +299,11 @@ class Overlay(QWidget):
         self.name.setEnabled(not self.pending)
 
     def update_elapsed(self):
-        if self.pending or self.elapsed_start is None:
+        if self.pending or self.state_text == 'Нет связи':
             return
-        seconds = max(0, int(time.monotonic()-self.elapsed_start))
+        seconds = self.work_timer.seconds()
+        if seconds is None:
+            return
         minutes, seconds = divmod(seconds, 60)
         if minutes >= 60:
             hours, minutes = divmod(minutes, 60)
@@ -306,6 +311,13 @@ class Overlay(QWidget):
         else:
             elapsed = f'{minutes}:{seconds:02}'
         self.status.setText(f'● {self.state_text} · {elapsed}')
+
+    def reset_work_timer(self):
+        self.work_timer.reset()
+        self.work_timer.observe(self.current)
+        self.save()
+        self.status.setText('● ' + self.state_text)
+        self.update_elapsed()
 
     def model_menu(self):
         menu = QMenu(self)
@@ -458,6 +470,7 @@ class Overlay(QWidget):
     def contextMenuEvent(self, event):
         menu = QMenu(self)
         menu.addAction('Настройки', self.open_settings)
+        menu.addAction('Сбросить общий таймер', self.reset_work_timer)
         menu.addAction('Скрыть в трей', self.hide)
         menu.addAction('Закрыть виджет', self.close)
         menu.exec(event.globalPos())

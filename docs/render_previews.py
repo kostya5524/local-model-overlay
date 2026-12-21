@@ -54,8 +54,8 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
         hardware.update(ram_used=16*1024**3, ram_total=32*1024**3,
                         vram_used=3072, vram_total=4096)
         window.refresh(dict(profiles=[], servers=servers, hardware=hardware))
-        if window.elapsed_start is not None:
-            window.elapsed_start = main.time.monotonic()-elapsed
+        if window.work_timer.started_monotonic is not None:
+            window.work_timer.started_monotonic = main.time.monotonic()-elapsed
             window.update_elapsed()
         window.person.timer.stop()
         window.elapsed_timer.stop()
