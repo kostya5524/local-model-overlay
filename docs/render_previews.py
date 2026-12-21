@@ -70,7 +70,8 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
             frames.append(Image.frombytes('RGBA', (image.width(), image.height()), bytes(image.bits())).convert('RGB'))
     frames[0].save(OUTPUT / 'overlay.gif', save_all=True, append_images=frames[1:],
                    duration=125, loop=0, optimize=False)
-    window.open_settings()
+    with patch('winreg.OpenKey', side_effect=FileNotFoundError):
+        window.open_settings()
     app.processEvents()
     capture_widget(window.dialog).save(str(OUTPUT / 'settings.png'))
     window.dialog.accept()

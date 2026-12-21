@@ -397,12 +397,12 @@ class Overlay(QWidget):
         form.addRow(reset)
         auto = QCheckBox('Запускать виджет при входе в Windows')
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
-            try:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
                 winreg.QueryValueEx(key, 'LocalModelOverlay')
                 auto.setChecked(True)
-            except FileNotFoundError:
-                pass
+        except FileNotFoundError:
+            pass
         auto.toggled.connect(self.autostart)
         form.addRow(auto)
         close = QPushButton('Готово')
@@ -428,7 +428,7 @@ class Overlay(QWidget):
 
     def autostart(self, enabled):
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run', 0, winreg.KEY_SET_VALUE) as key:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Run', 0, winreg.KEY_SET_VALUE) as key:
             if enabled:
                 pythonw = Path(sys.executable).with_name('pythonw.exe')
                 winreg.SetValueEx(key, 'LocalModelOverlay', 0, winreg.REG_SZ, f'"{pythonw}" "{ROOT / "main.py"}"')

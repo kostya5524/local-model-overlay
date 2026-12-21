@@ -128,7 +128,8 @@ class UITests(unittest.TestCase):
             self.assertEqual((saved['scale'], saved['opacity']), (175, 65))
             self.assertEqual(window.windowOpacity(), 1.0)
             self.assertIn('rgba(48, 59, 70, 166)', window.styleSheet())
-            window.open_settings()
+            with patch('winreg.OpenKey', side_effect=FileNotFoundError):
+                window.open_settings()
             self.assertIsNotNone(window.dialog)
             window.dialog.accept()
             self.assertIsNone(window.dialog)
