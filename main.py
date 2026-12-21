@@ -272,7 +272,7 @@ class Overlay(QWidget):
         self.frame.setGeometry(0, 0, width, height)
         # Weather-like: a full-height mascot and two readable text lines.
         row = max(16,(height-4)//2)
-        title_width = max(64,width-132)
+        title_width = max(64,width-156)
         self.name.setGeometry(44, 1, title_width, row)
         self.name.setStyleSheet(f'color: {TOKENS["ink"]}; font-size: 12px;')
         self.status.setFixedWidth(width-50-title_width)
@@ -433,7 +433,7 @@ class Overlay(QWidget):
             elapsed = f'{hours}:{minutes:02}:{seconds:02}'
         else:
             elapsed = f'{minutes}:{seconds:02}'
-        self.status.setText(f'● {elapsed}' if self.settings.get('interface') == 'taskbar' else f'● {self.state_text} · {elapsed}')
+        self.status.setText(f'● {self.state_text} {elapsed}' if self.settings.get('interface') == 'taskbar' else f'● {self.state_text} · {elapsed}')
 
     def model_menu(self):
         menu = QMenu(self)

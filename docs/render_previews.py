@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
                 ('Выгружена', 'unloaded', 0, 0, (3, 29, 0))]
     for state, filename, outgoing, elapsed, resources in examples:
         servers = [] if state == 'Выгружена' else [dict(
-            name='Local Model 9B', pid=1, created=1, profile_key='demo-model',
+            name='Local 9B', pid=1, created=1, profile_key='demo-model',
             state=state, task=1, incoming=8192, outgoing=outgoing,
             used=8192+outgoing, capacity=24576, agent_task=dict(
                 source='OpenCode', identity='demo', started_at=main.time.time()-83,
