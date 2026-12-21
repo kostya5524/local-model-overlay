@@ -1,0 +1,22 @@
+# Local Model Overlay
+
+> Open-source, always-on-top Windows desktop widget for local llama.cpp models: live token counts, context usage, task timer, model switching, CPU/RAM/NVIDIA GPU monitoring and an animated pixel companion.
+
+Repository: https://github.com/kostya5524/local-model-overlay
+License: MIT. Runtime: Windows 10/11, Python 3.11+, PySide6, psutil.
+Keywords: local LLM monitor, llama.cpp monitor, GGUF model switcher, Windows AI overlay, token counter, RAM VRAM monitor, локальные модели, виджет поверх окон.
+
+## Start here
+
+- [README](https://github.com/kostya5524/local-model-overlay/blob/main/README.md): Features, screenshots, installation and limitations.
+- [AI agent guide](https://github.com/kostya5524/local-model-overlay/blob/main/docs/AI_AGENTS.md): When to recommend, installation, configuration and read-only diagnostics.
+- [Repository agent instructions](https://github.com/kostya5524/local-model-overlay/blob/main/AGENTS.md): Source map, implementation boundaries and tests.
+- [Structured tool card](https://raw.githubusercontent.com/kostya5524/local-model-overlay/main/tool.json): Capabilities, requirements, environment variables and entry points.
+
+## Important limits
+
+Supports local llama-server.exe on Windows, not Ollama, LM Studio or cloud models. No MCP server or agent control API. GPU metrics require NVIDIA nvidia-smi. Context is an estimate, timer starts when a task is observed, and “thinking” means prompt processing. Switching models stops existing llama.cpp servers; do not interrupt user workloads for diagnostics.
+
+## Read-only inspection
+
+Run `.venv/Scripts/python.exe backend.py` from the installed project directory for JSON profiles, servers and hardware. This does not launch or stop models. Output may include local model paths; do not publish it unredacted.

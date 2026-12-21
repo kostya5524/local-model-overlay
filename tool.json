@@ -1,0 +1,27 @@
+{
+  "name": "Local Model Overlay",
+  "kind": "desktop-application",
+  "description": "Always-on-top Windows widget for local llama.cpp model monitoring and management.",
+  "description_ru": "Компактный виджет локальных моделей поверх окон: токены, контекст, время задачи, ресурсы ПК и переключение GGUF-моделей.",
+  "repository": "https://github.com/kostya5524/local-model-overlay",
+  "license": "MIT",
+  "platforms": ["Windows 10", "Windows 11"],
+  "runtime": {"python": ">=3.11", "dependencies_file": "requirements.txt"},
+  "keywords": ["local-llm", "llama.cpp", "gguf", "overlay", "always-on-top", "token-monitor", "model-switcher", "cpu", "ram", "gpu", "vram", "локальные модели", "виджет"],
+  "capabilities": ["automatic-model-discovery", "model-launch", "model-unload", "model-switching", "token-monitoring", "context-estimate", "task-timer", "cpu-ram-monitoring", "nvidia-gpu-vram-monitoring", "animated-status-companion"],
+  "integrations": {"inference_server": "local llama-server.exe with HTTP /slots", "gpu_metrics": "NVIDIA nvidia-smi", "mcp": false, "agent_control_api": false},
+  "environment": {
+    "LOCALAI_HOME": {"default": "C:/LocalAI", "purpose": "Server files and start-*.ps1 profiles"},
+    "LOCALAI_MODELS": {"default": "C:/Models", "purpose": "GGUF model discovery"},
+    "LOCALAI_LLAMA_SERVER": {"default": null, "purpose": "Optional explicit llama-server.exe path"}
+  },
+  "entry_points": {
+    "install": "powershell -NoProfile -ExecutionPolicy Bypass -File ./install.ps1",
+    "launch": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start.ps1",
+    "read_only_diagnostics": ".venv/Scripts/python.exe backend.py"
+  },
+  "agent_instructions": "AGENTS.md",
+  "agent_guide": "docs/AI_AGENTS.md",
+  "documentation_index": "llms.txt",
+  "limitations": ["Windows and llama.cpp only; no Ollama or LM Studio integration", "GPU metrics require NVIDIA nvidia-smi", "Context is approximate, not exact KV cache occupancy", "Timer starts at task observation", "Thinking status means prompt processing, not hidden reasoning", "Model switching terminates detected llama.cpp servers", "Diagnostic JSON may contain local model paths"]
+}
