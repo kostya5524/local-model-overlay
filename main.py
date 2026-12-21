@@ -88,7 +88,8 @@ class Overlay(QWidget):
     def __init__(self, start_monitor=True):
         super().__init__()
         self.settings = dict(scale=100, opacity=60, x=16, y=16,
-                             interface='compact', taskbar_width=240, taskbar_offset=136)
+                             interface='compact', taskbar_width=240, taskbar_offset=136,
+                             taskbar_background=False)
         try:
             self.settings.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
         except (OSError, ValueError):
@@ -144,6 +145,14 @@ class Overlay(QWidget):
         self.hardware = QLabel('ЦП —  RAM —  GPU —')
         self.hardware.setTextFormat(Qt.TextFormat.RichText)
         self.layout.addWidget(self.hardware)
+        self.summary = QLabel(self.frame)
+        self.summary.setTextFormat(Qt.TextFormat.RichText)
+        self.summary.hide()
+        self.summary_phase = 0
+        self.summary_timer = QTimer(self)
+        self.summary_timer.setInterval(4000)
+        self.summary_timer.timeout.connect(self.rotate_summary)
+        self.summary_timer.start()
         self.signals = Signals()
         self.signals.update.connect(self.refresh)
         self.signals.completed.connect(self.action_done)
@@ -194,6 +203,7 @@ class Overlay(QWidget):
         self.setWindowOpacity(1.0)
         surface = QColor(TOKENS['surface'])
         translucent_surface = f'rgba({surface.red()}, {surface.green()}, {surface.blue()}, {round(self.settings["opacity"]*2.55)})'
+        plain_taskbar = taskbar and not self.settings.get('taskbar_background',False)
         self.layout.setContentsMargins(round(7*s), round(5*s), round(7*s), round(6*s))
         self.layout.setSpacing(round(2*s))
         self.top.setSpacing(round(2*s))
@@ -208,7 +218,9 @@ class Overlay(QWidget):
             QPushButton:focus { border: 1px solid %(accent)s; }
             QPushButton:disabled { color: %(muted)s; }
             QPushButton#model { text-align: left; font-weight: 600; }
-        ''' % dict(TOKENS, surface=translucent_surface, radius=round(6*s), font=9 if taskbar else max(7, round(11*s)), pad=max(1, round(s))))
+        ''' % dict(TOKENS, surface='transparent' if plain_taskbar else translucent_surface,
+                   line='transparent' if plain_taskbar else TOKENS['line'], radius=round(6*s),
+                   font=12 if taskbar else max(7, round(11*s)), pad=max(1, round(s))))
         self.stats.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(7, round(10*s))}px;')
         self.context.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(7, round(10*s))}px;')
         self.hardware.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(6, round(9*s))}px;')
@@ -220,6 +232,9 @@ class Overlay(QWidget):
             return
         self.name.setStyleSheet('')
         self.status.setStyleSheet('')
+        self.summary.hide()
+        for widget in (self.status,self.context,self.stats,self.hardware,self.stop,self.settings_button,self.person):
+            widget.show()
         for label in (self.status, self.context, self.stats):
             label.setMinimumWidth(0)
             label.setMaximumWidth(16777215)
@@ -255,25 +270,52 @@ class Overlay(QWidget):
         height = min(44, bar_height)
         self.setFixedSize(width, height)
         self.frame.setGeometry(0, 0, width, height)
-        # Three very short lines fit a standard Windows taskbar; DPI scaling is Qt-native.
-        row = max(10, (height-4)//3)
-        self.name.setGeometry(4, 1, 78, row)
-        self.status.setFixedWidth(max(60, width-116))
-        self.status.setGeometry(84, 1, max(60, width-116), row)
-        for button, x in ((self.stop, width-29), (self.settings_button, width-15)):
-            button.setFixedSize(13, row)
-            button.setGeometry(x, 1, 13, row)
-        self.context.setFixedWidth(100)
-        self.context.setGeometry(4, row+1, 100, row)
-        self.stats.setFixedWidth(max(60, width-134))
-        self.stats.setGeometry(104, row+1, max(60, width-134), row)
-        self.hardware.setGeometry(4, row*2+1, width-36, row)
-        for widget in (self.name, self.status, self.context, self.stats):
-            widget.setStyleSheet(f'color: {TOKENS["muted"] if widget in (self.context,self.stats) else TOKENS["ink"]}; font-size: 9px;')
-        self.hardware.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: 9px;')
-        self.person.setGeometry(width-29, row, 26, height-row-2)
+        # Weather-like: a full-height mascot and two readable text lines.
+        row = max(16,(height-4)//2)
+        title_width = max(64,width-132)
+        self.name.setGeometry(44, 1, title_width, row)
+        self.name.setStyleSheet(f'color: {TOKENS["ink"]}; font-size: 12px;')
+        self.status.setFixedWidth(width-50-title_width)
+        self.status.setGeometry(46+title_width,1,width-50-title_width,row)
+        self.summary.setGeometry(44,row+2,width-48,row)
+        self.summary.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: 11px;')
+        self.summary.show()
+        for widget in (self.context,self.stats,self.hardware):
+            widget.hide()
+        for button, x in ((self.stop,2),(self.settings_button,22)):
+            button.setFixedSize(18,20)
+            button.setGeometry(x,(height-20)//2,18,20)
+            button.setVisible(self.underMouse())
+        self.person.setGeometry(1,0,40,height)
+        self.person.setVisible(not self.underMouse())
         self.person.raise_()
+        self.update_summary()
         self.clamp_position()
+
+    def rotate_summary(self):
+        self.summary_phase = 1-self.summary_phase
+        self.update_summary()
+
+    def update_summary(self):
+        if self.settings.get('interface') != 'taskbar':
+            return
+        tokens = self.context.text().replace('К ≈','К≈').replace(' / ','/')+'  '+self.stats.text()
+        self.summary.setText(self.hardware.text() if self.summary_phase == 0 else tokens)
+        self.summary.setToolTip(self.hardware.toolTip()+'\n'+self.context.text()+'\n'+self.stats.toolTip())
+
+    def enterEvent(self,event):
+        if self.settings.get('interface') == 'taskbar':
+            self.person.hide()
+            self.stop.show()
+            self.settings_button.show()
+        super().enterEvent(event)
+
+    def leaveEvent(self,event):
+        if self.settings.get('interface') == 'taskbar':
+            self.person.show()
+            self.stop.hide()
+            self.settings_button.hide()
+        super().leaveEvent(event)
 
     def keep_taskbar_position(self):
         if self.settings.get('interface') != 'taskbar' or not self.isVisible():
@@ -323,6 +365,7 @@ class Overlay(QWidget):
         else:
             details += 'Показатели видеокарты недоступны.'
         self.hardware.setToolTip(details)
+        self.update_summary()
         if data.get('error'):
             self.state_text = 'Нет связи'
             self.person.set_state('Нет связи')
@@ -332,6 +375,7 @@ class Overlay(QWidget):
             self.stats.setText('Вх —  ·  Вых —')
             self.name.setEnabled(False)
             self.stop.setEnabled(False)
+            self.update_summary()
             return
         self.data = data
         servers = data['servers']
@@ -351,7 +395,8 @@ class Overlay(QWidget):
                 self.stats.setText(f'Вх {count(stats.get("incoming"))}  ·  Вых {count(stats.get("outgoing"))}')
             self.stats.setToolTip(f'Принято: {number(stats.get("incoming"))} токенов. Выдано: {number(stats.get("outgoing"))} токенов.\nТекущий или последний наблюдавшийся запрос.')
             self.tray.setToolTip(f'{p["name"]} · {p["state"]}')
-            self.status.setToolTip('Думает: обработка входного контекста. Работает: генерация токенов.\n'
+            self.status.setToolTip(f'{p["name"]}: {p["state"]}\n'
+                                   'Думает: обработка входного контекста. Работает: генерация токенов.\n'
                                    'Таймер задания OpenCode: от начала до завершения, включая инструменты и паузы.\n'
                                    'Восстанавливается по метаданным агента, без чтения текста чата.\n'
                                    'Прочерк: нет надёжного источника или неоднозначное соответствие.\n'
@@ -372,6 +417,7 @@ class Overlay(QWidget):
             self.status.setStyleSheet(f'color: {color};')
         self.stop.setEnabled(bool(p) and not self.pending)
         self.name.setEnabled(not self.pending)
+        self.update_summary()
 
     def update_elapsed(self):
         if self.pending or self.state_text == 'Нет связи':
@@ -387,7 +433,7 @@ class Overlay(QWidget):
             elapsed = f'{hours}:{minutes:02}:{seconds:02}'
         else:
             elapsed = f'{minutes}:{seconds:02}'
-        self.status.setText(f'● {self.state_text} · {elapsed}')
+        self.status.setText(f'● {elapsed}' if self.settings.get('interface') == 'taskbar' else f'● {self.state_text} · {elapsed}')
 
     def model_menu(self):
         menu = QMenu(self)
@@ -468,6 +514,10 @@ class Overlay(QWidget):
         width.setValue(int(self.settings.get('taskbar_width',240)))
         width.valueChanged.connect(lambda value: self.setting_changed('taskbar_width', value))
         form.addRow('Ширина полосы, px', width)
+        background = QCheckBox('Подложка в режиме панели задач')
+        background.setChecked(bool(self.settings.get('taskbar_background',False)))
+        background.toggled.connect(lambda value:self.setting_changed('taskbar_background',value))
+        form.addRow(background)
         for label, key, low, high in [('Масштаб, %', 'scale', 50, 300), ('Непрозрачность фона, %', 'opacity', 30, 100)]:
             row = QHBoxLayout()
             slider = QSlider(Qt.Orientation.Horizontal)

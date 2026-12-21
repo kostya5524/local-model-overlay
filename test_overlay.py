@@ -155,8 +155,13 @@ class UITests(unittest.TestCase):
             self.assertLessEqual(window.height(),44)
             self.assertEqual(window.settings['x'],20)
             self.assertEqual(window.settings['y'],30)
-            for widget in (window.name,window.status,window.stop,window.settings_button,window.context,window.stats,window.hardware,window.person):
-                self.assertTrue(window.rect().contains(widget.geometry()))
+            for widget in (window.name,window.status,window.stop,window.settings_button,window.context,window.stats,window.hardware,window.person,window.summary):
+                if widget.isVisibleTo(window):
+                    self.assertTrue(window.rect().contains(widget.geometry()))
+            self.assertGreaterEqual(window.person.height(),40)
+            self.assertIn('background: transparent',window.styleSheet())
+            window.setting_changed('taskbar_background',True)
+            self.assertNotIn('background: transparent; border: 1px solid transparent',window.styleSheet())
             window.setting_changed('taskbar_width',280)
             self.assertEqual(window.width(),280)
             window.setting_changed('interface','compact')
