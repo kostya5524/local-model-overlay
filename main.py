@@ -148,11 +148,8 @@ class Overlay(QWidget):
         self.summary = QLabel(self.frame)
         self.summary.setTextFormat(Qt.TextFormat.RichText)
         self.summary.hide()
-        self.summary_phase = 0
-        self.summary_timer = QTimer(self)
-        self.summary_timer.setInterval(4000)
-        self.summary_timer.timeout.connect(self.rotate_summary)
-        self.summary_timer.start()
+        self.hardware_values = {}
+        self.token_values = (None,None,None,None)
         self.signals = Signals()
         self.signals.update.connect(self.refresh)
         self.signals.completed.connect(self.action_done)
@@ -292,16 +289,27 @@ class Overlay(QWidget):
         self.update_summary()
         self.clamp_position()
 
-    def rotate_summary(self):
-        self.summary_phase = 1-self.summary_phase
-        self.update_summary()
-
     def update_summary(self):
         if self.settings.get('interface') != 'taskbar':
             return
-        tokens = self.context.text().replace('К ≈','К≈').replace(' / ','/')+'  '+self.stats.text()
-        self.summary.setText(self.hardware.text() if self.summary_phase == 0 else tokens)
-        self.summary.setToolTip(self.hardware.toolTip()+'\n'+self.context.text()+'\n'+self.stats.toolTip())
+        used,capacity,incoming,outgoing = self.token_values
+        largest = max(used or 0,capacity or 0)
+        unit,scale = ('M',1e6) if largest >= 1e6 else ('k',1000) if largest >= 1000 else ('',1)
+        context = lambda value: '—' if value is None else f'{value/scale:.0f}'
+        def short(value):
+            if value is None:
+                return '—'
+            if value >= 1e6:
+                return f'{value/1e6:.0f}M'
+            return f'{value/1000:.0f}k' if value >= 1000 else str(value)
+        pieces = [f'К{context(used)}/{context(capacity)}{unit}',f'↓{short(incoming)}',f'↑{short(outgoing)}']
+        for label,key in [('Ц','cpu'),('Р','ram'),('Г','gpu')]:
+            value = self.hardware_values.get(key)
+            percent = '—' if value is None else f'{value:.0f}%'
+            pieces.append(f'{label}<span style="color:{load_color(value)};font-weight:600">{percent}</span>')
+        self.summary.setText('&#8201;'.join(pieces))
+        self.summary.setToolTip('К — контекст (приблизительно), ↓ принято, ↑ выдано; k — тысячи, M — миллионы.\n'
+            'Ц — ЦП, Р — RAM, Г — GPU; загрузка в процентах.\n'+self.hardware.toolTip()+'\n'+self.context.text()+'\n'+self.stats.toolTip())
 
     def enterEvent(self,event):
         if self.settings.get('interface') == 'taskbar':
@@ -350,6 +358,7 @@ class Overlay(QWidget):
     def refresh(self, data):
         count = lambda value: number(value, short=self.settings.get('interface') == 'taskbar')
         hw = data.get('hardware', {})
+        self.hardware_values = hw
         percent = lambda value: '—' if value is None else f'{value:.0f}%'
         pieces = []
         for label, key in [('ЦП', 'cpu'), ('RAM', 'ram'), ('GPU', 'gpu')]:
@@ -373,6 +382,7 @@ class Overlay(QWidget):
             self.status.setToolTip(data['error'])
             self.context.setText('К ≈— / —')
             self.stats.setText('Вх —  ·  Вых —')
+            self.token_values = (None,None,None,None)
             self.name.setEnabled(False)
             self.stop.setEnabled(False)
             self.update_summary()
@@ -388,6 +398,7 @@ class Overlay(QWidget):
             if p.get('task', -1) >= 0 and p.get('incoming') is not None:
                 self.last_request[cache_key] = p
             stats = p if p.get('task', -1) >= 0 else self.last_request.get(cache_key, p)
+            self.token_values = (stats.get('used'),p.get('capacity'),stats.get('incoming'),stats.get('outgoing'))
             self.context.setText(f'К ≈{count(stats.get("used"))} / {count(p.get("capacity"))}')
             if self.settings.get('interface') == 'taskbar':
                 self.stats.setText(f'↓{count(stats.get("incoming"))} ↑{count(stats.get("outgoing"))}')
@@ -403,6 +414,7 @@ class Overlay(QWidget):
                                    + p.get('error', ''))
         else:
             self.name.setText('Модель  ▾')
+            self.token_values = (None,None,None,None)
             self.context.setText('К ≈— / —')
             self.stats.setText('Вх —  ·  Вых —')
             self.tray.setToolTip('Локальные модели · выгружены')
