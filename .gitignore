@@ -18,3 +18,8 @@ character-preview.png
 *.bin
 build/
 dist/
+
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*

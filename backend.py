@@ -10,6 +10,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 import psutil
+from agent_tasks import read_opencode_task
 
 ROOT = Path(__file__).resolve().parent
 LOCAL = Path(os.environ.get('LOCALAI_HOME', 'C:/LocalAI'))
@@ -179,6 +180,7 @@ def snapshot():
                     item['state'] = 'Нет телеметрии'
             except Exception:
                 pass
+        item['agent_task'] = read_opencode_task(item)
         servers.append(item)
     return dict(profiles=[asdict(p) for p in profiles], servers=servers, hardware=hardware_stats())
 

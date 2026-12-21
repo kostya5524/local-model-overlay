@@ -96,7 +96,7 @@ class Overlay(QWidget):
         self.last_request = {}
         self.drag_start = None
         self.dialog = None
-        self.work_timer = WorkTimer(self.settings.get('work_session'))
+        self.work_timer = WorkTimer()
         self.state_text = ''
         self.setWindowTitle('Локальные модели')
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
@@ -165,7 +165,6 @@ class Overlay(QWidget):
         menu.addAction('Показать виджет', self.reveal)
         menu.addAction('Скрыть виджет', self.hide)
         menu.addAction('Настройки', self.open_settings)
-        menu.addAction('Сбросить общий таймер', self.reset_work_timer)
         menu.addSeparator()
         menu.addAction('Закрыть виджет', self.close)
         tray.setContextMenu(menu)
@@ -227,7 +226,7 @@ class Overlay(QWidget):
 
     def save(self):
         self.settings.update(x=self.x(), y=self.y())
-        self.settings['work_session'] = self.work_timer.dump()
+        self.settings.pop('work_session', None)
         temp = SETTINGS.with_suffix('.tmp')
         temp.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding='utf-8')
         temp.replace(SETTINGS)
@@ -274,9 +273,9 @@ class Overlay(QWidget):
             self.stats.setText(f'Вх {number(stats.get("incoming"))}  ·  Вых {number(stats.get("outgoing"))}')
             self.tray.setToolTip(f'{p["name"]} · {p["state"]}')
             self.status.setToolTip('Думает: обработка входного контекста. Работает: генерация токенов.\n'
-                                   'Таймер: общее время работы, включая паузы между запросами.\n'
-                                   'Сохраняется при перезапуске виджета. Сброс — через ПКМ.\n'
-                                   'Границы задания агента сервер не сообщает.\n'
+                                   'Таймер задания OpenCode: от начала до завершения, включая инструменты и паузы.\n'
+                                   'Восстанавливается по метаданным агента, без чтения текста чата.\n'
+                                   'Прочерк: нет надёжного источника или неоднозначное соответствие.\n'
                                    + p.get('error', ''))
         else:
             self.name.setText('Модель  ▾')
@@ -286,10 +285,7 @@ class Overlay(QWidget):
         if not self.pending:
             state = p['state'] if p else 'Выгружена'
             self.state_text = state
-            previous = self.work_timer.dump()
             self.work_timer.observe(p)
-            if previous != self.work_timer.dump():
-                self.save()
             self.status.setText('● ' + state)
             self.update_elapsed()
             self.person.set_state(state)
@@ -303,6 +299,8 @@ class Overlay(QWidget):
             return
         seconds = self.work_timer.seconds()
         if seconds is None:
+            if self.state_text:
+                self.status.setText('● ' + self.state_text + ' · —')
             return
         minutes, seconds = divmod(seconds, 60)
         if minutes >= 60:
@@ -311,13 +309,6 @@ class Overlay(QWidget):
         else:
             elapsed = f'{minutes}:{seconds:02}'
         self.status.setText(f'● {self.state_text} · {elapsed}')
-
-    def reset_work_timer(self):
-        self.work_timer.reset()
-        self.work_timer.observe(self.current)
-        self.save()
-        self.status.setText('● ' + self.state_text)
-        self.update_elapsed()
 
     def model_menu(self):
         menu = QMenu(self)
@@ -470,7 +461,6 @@ class Overlay(QWidget):
     def contextMenuEvent(self, event):
         menu = QMenu(self)
         menu.addAction('Настройки', self.open_settings)
-        menu.addAction('Сбросить общий таймер', self.reset_work_timer)
         menu.addAction('Скрыть в трей', self.hide)
         menu.addAction('Закрыть виджет', self.close)
         menu.exec(event.globalPos())

@@ -49,14 +49,13 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
         servers = [] if state == 'Выгружена' else [dict(
             name='Local Model 9B', pid=1, created=1, profile_key='demo-model',
             state=state, task=1, incoming=8192, outgoing=outgoing,
-            used=8192+outgoing, capacity=24576)]
+            used=8192+outgoing, capacity=24576, agent_task=dict(
+                source='OpenCode', identity='demo', started_at=main.time.time()-83,
+                finished_at=(main.time.time() if state == 'Запущена' else None)))]
         hardware = dict(zip(('cpu', 'ram', 'gpu'), resources))
         hardware.update(ram_used=16*1024**3, ram_total=32*1024**3,
                         vram_used=3072, vram_total=4096)
         window.refresh(dict(profiles=[], servers=servers, hardware=hardware))
-        if window.work_timer.started_monotonic is not None:
-            window.work_timer.started_monotonic = main.time.monotonic()-elapsed
-            window.update_elapsed()
         window.person.timer.stop()
         window.elapsed_timer.stop()
         for tick in range(24):

@@ -1,40 +1,31 @@
-"""Persistent elapsed work-session time across requests and widget restarts."""
+"""Task time from authoritative agent timestamps; no request/idle heuristics."""
 import math
 import time
 
 
 class WorkTimer:
     def __init__(self, saved=None):
-        self.server = None
-        self.started_at = None
-        self.started_monotonic = None
-        if isinstance(saved, dict):
-            server, started = saved.get('server'), saved.get('started_at')
-            if (isinstance(server, list) and len(server) == 2
-                    and isinstance(started, (int, float)) and math.isfinite(started)
-                    and 0 < started <= time.time()):
-                self.server = tuple(server)
-                self.started_at = started
-                self.started_monotonic = time.monotonic()-max(0, time.time()-started)
+        self.task = None
 
     def observe(self, server):
-        identity = (server['pid'], server['created']) if server else None
-        if identity != self.server:
-            self.server = identity
-            self.started_at = self.started_monotonic = None
-        if server and server['state'] in ('Работает', 'Думает') and self.started_at is None:
-            self.started_at = time.time()
-            self.started_monotonic = time.monotonic()
-
-    def reset(self):
-        self.started_at = self.started_monotonic = None
+        task = server.get('agent_task') if server else None
+        if not isinstance(task, dict):
+            self.task = None
+            return
+        start = task.get('started_at')
+        end = task.get('finished_at')
+        if (not isinstance(start, (int, float)) or not math.isfinite(start) or start <= 0
+                or (end is not None and (not isinstance(end, (int, float))
+                    or not math.isfinite(end) or end < start))):
+            self.task = None
+            return
+        self.task = task
 
     def seconds(self):
-        if self.started_monotonic is None:
+        if self.task is None:
             return None
-        return max(0, int(time.monotonic()-self.started_monotonic))
+        end = self.task.get('finished_at')
+        return max(0, int((time.time() if end is None else end)-self.task['started_at']))
 
     def dump(self):
-        if self.started_at is None:
-            return None
-        return dict(server=list(self.server), started_at=self.started_at)
+        return None  # Task truth stays in the agent database, not local settings.

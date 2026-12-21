@@ -73,42 +73,72 @@ class BackendTests(unittest.TestCase):
 
 
 class WorkTimerTests(unittest.TestCase):
-    def test_multiple_requests_idle_and_restart_keep_elapsed(self):
+    def test_task_survives_requests_idle_and_widget_restart(self):
         from work_timer import WorkTimer
-        server = dict(pid=42, created=10, state='Думает', task=1)
-        with patch('work_timer.time.time', return_value=1000) as wall, patch('work_timer.time.monotonic', return_value=100) as mono:
-            timer = WorkTimer()
-            timer.observe(server)
-            mono.return_value = 3700
+        task = dict(source='OpenCode', identity='turn-1', started_at=1000, finished_at=None)
+        server = dict(state='Работает', agent_task=task, task=1)
+        with patch('work_timer.time.time', return_value=5000):
+            timer = WorkTimer(); timer.observe(server)
+            self.assertEqual(timer.seconds(), 4000)
             timer.observe(dict(server, state='Запущена', task=-1))
-            self.assertEqual(timer.seconds(), 3600)
-            timer.observe(dict(server, state='Работает', task=99))
-            self.assertEqual(timer.seconds(), 3600)
-            saved = timer.dump()
-            wall.return_value = 4700
-            mono.return_value = 50
-            restored = WorkTimer(saved)
-            restored.observe(dict(server, state='Работает', task=100))
-            self.assertEqual(restored.seconds(), 3700)
-            restored.reset()
-            restored.observe(server)
-            self.assertEqual(restored.seconds(), 0)
+            self.assertEqual(timer.seconds(), 4000)
+            timer.observe(dict(server, task=99))
+            self.assertEqual(timer.seconds(), 4000)
+            restarted = WorkTimer(); restarted.observe(server)
+            self.assertEqual(restarted.seconds(), 4000)
 
-    def test_replaced_server_and_unload_reset_elapsed(self):
+    def test_agent_completion_freezes_and_new_task_resets(self):
         from work_timer import WorkTimer
-        server = dict(pid=42, created=10, state='Работает')
         timer = WorkTimer()
-        timer.observe(server)
-        timer.started_monotonic -= 3600
-        timer.observe(dict(server, created=20))
-        self.assertLess(timer.seconds(), 2)
-        timer.observe(None)
-        self.assertIsNone(timer.seconds())
-        self.assertIsNone(timer.dump())
+        with patch('work_timer.time.time', return_value=5000):
+            timer.observe(dict(agent_task=dict(started_at=1000, finished_at=4600)))
+            self.assertEqual(timer.seconds(), 3600)
+            timer.observe(dict(agent_task=dict(started_at=4990, finished_at=None)))
+            self.assertEqual(timer.seconds(), 10)
+            timer.observe(dict(state='Работает'))
+            self.assertIsNone(timer.seconds())
 
-    def test_invalid_saved_state_is_ignored(self):
+    def test_invalid_timestamps_not_guessed(self):
         from work_timer import WorkTimer
-        self.assertIsNone(WorkTimer(dict(server=[42, 1], started_at='invalid')).seconds())
+        timer = WorkTimer()
+        timer.observe(dict(agent_task=dict(started_at='invalid')))
+        self.assertIsNone(timer.seconds())
+        timer.observe(dict(agent_task=dict(started_at=1000, finished_at=999)))
+        self.assertIsNone(timer.seconds())
+
+
+class AgentMetadataTests(unittest.TestCase):
+    def test_read_only_endpoint_matching_and_ambiguity(self):
+        import sqlite3, json
+        from agent_tasks import read_opencode_task
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); path = root/'agent.db'; config = root/'config.jsonc'
+            config.write_text('{/* comment */"provider":{"local":{"options":{"baseURL":"http://127.0.0.1:8080/v1",},},},}', encoding='utf-8')
+            db = sqlite3.connect(path)
+            db.execute('CREATE TABLE session_v2(id TEXT, model TEXT, time_busy INTEGER, time_idle INTEGER, parent_id TEXT, time_archived INTEGER)')
+            model = json.dumps(dict(id='another-alias', providerID='local'))
+            db.execute('INSERT INTO session_v2 VALUES(?,?,?,NULL,NULL,NULL)', ('one',model,1000000)); db.commit()
+            before = path.read_bytes()
+            server = dict(key='server-alias', port=8080, state='Работает')
+            result = read_opencode_task(server,path,config)
+            self.assertEqual(result['started_at'],1000)
+            self.assertEqual(path.read_bytes(),before)
+            self.assertIsNone(read_opencode_task(dict(server,port=8081),path,config))
+            db.execute('INSERT INTO session_v2 VALUES(?,?,?,NULL,NULL,NULL)', ('two',model,1100000)); db.commit()
+            self.assertIsNone(read_opencode_task(server,path,config))
+            db.execute('UPDATE session_v2 SET time_idle=1200000'); db.commit()
+            result = read_opencode_task(dict(server,state='Запущена'),path,config)
+            self.assertEqual(result['finished_at'],1200)
+            self.assertIsNone(read_opencode_task(server,path,config))
+            db.close()
+
+    def test_unsupported_schema_is_unknown(self):
+        import sqlite3
+        from agent_tasks import read_opencode_task
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'old.db'
+            sqlite3.connect(path).close()
+            self.assertIsNone(read_opencode_task(dict(key='model',port=8080),path,Path(folder)/'absent.json'))
 
 
 class UITests(unittest.TestCase):
@@ -146,21 +176,21 @@ class UITests(unittest.TestCase):
             window.settings['scale'] = 100
             window.apply_settings()
             server = dict(name='Qwen4 35B', pid=123, created=100, state='Работает',
-                          task=1, incoming=1200, outgoing=30, used=1230, capacity=24576)
+                          task=1, incoming=1200, outgoing=30, used=1230, capacity=24576,
+                          agent_task=dict(source='OpenCode',started_at=main.time.time()-83,finished_at=None))
             window.refresh(dict(profiles=[], servers=[server]))
             self.assertIn('1 230', window.context.text())
-            window.work_timer.started_monotonic = main.time.monotonic()-83
             window.update_elapsed()
             self.assertIn('1:23', window.status.text())
             window.refresh(dict(profiles=[], servers=[dict(server, task=2)]))
             self.assertIn('1:23', window.status.text())
             server = dict(server, task=-1, state='Запущена', incoming=None, outgoing=None, used=None)
             window.refresh(dict(profiles=[], servers=[server]))
-            self.assertIsNotNone(window.work_timer.started_monotonic)
+            self.assertIsNotNone(window.work_timer.seconds())
             self.assertIn('1 230', window.context.text())
             self.assertTrue(window.stop.isEnabled())
             window.refresh(dict(profiles=[], servers=[]))
-            self.assertIsNone(window.work_timer.started_monotonic)
+            self.assertIsNone(window.work_timer.seconds())
             self.assertFalse(window.stop.isEnabled())
             window.setting_changed('scale', 175)
             window.setting_changed('opacity', 65)
