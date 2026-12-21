@@ -38,7 +38,8 @@
     "task-timer",
     "cpu-ram-monitoring",
     "nvidia-gpu-vram-monitoring",
-    "animated-status-companion"
+    "animated-status-companion",
+    "taskbar-overlay-layout"
   ],
   "integrations": {
     "inference_server": "local llama-server.exe with HTTP /slots",

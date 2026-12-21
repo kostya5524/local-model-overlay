@@ -146,6 +146,24 @@ class UITests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_taskbar_mode_fits_and_restores_compact_position(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(main,'SETTINGS',Path(folder)/'settings.json'):
+            window = main.Overlay(start_monitor=False)
+            window.settings.update(x=20,y=30)
+            window.setting_changed('interface','taskbar')
+            self.assertEqual(window.width(),240)
+            self.assertLessEqual(window.height(),44)
+            self.assertEqual(window.settings['x'],20)
+            self.assertEqual(window.settings['y'],30)
+            for widget in (window.name,window.status,window.stop,window.settings_button,window.context,window.stats,window.hardware,window.person):
+                self.assertTrue(window.rect().contains(widget.geometry()))
+            window.setting_changed('taskbar_width',280)
+            self.assertEqual(window.width(),280)
+            window.setting_changed('interface','compact')
+            self.assertEqual((window.x(),window.y()),(20,30))
+            self.assertTrue(window.layout.isEnabled())
+            window.close()
+
     def test_character_animates_and_pauses_when_hidden(self):
         from PySide6.QtTest import QTest
         from character import MiniPerson

@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QAction
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBoxLayout,
     QHBoxLayout, QMenu, QDialog, QSlider, QSpinBox, QFormLayout, QCheckBox,
-    QSystemTrayIcon, QMessageBox, QSizePolicy)
+    QSystemTrayIcon, QMessageBox, QSizePolicy, QComboBox)
 import backend
 from character import MiniPerson
 from work_timer import WorkTimer
@@ -65,7 +65,9 @@ class Monitor(threading.Thread):
             self.halt.wait(1.2)
 
 
-def number(value):
+def number(value, short=False):
+    if short and value is not None and value >= 1000:
+        return f'{value/1000:.1f}k'
     return '—' if value is None else f'{value:,}'.replace(',', ' ')
 
 
@@ -85,7 +87,8 @@ def load_color(value):
 class Overlay(QWidget):
     def __init__(self, start_monitor=True):
         super().__init__()
-        self.settings = dict(scale=100, opacity=60, x=16, y=16)
+        self.settings = dict(scale=100, opacity=60, x=16, y=16,
+                             interface='compact', taskbar_width=240, taskbar_offset=136)
         try:
             self.settings.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
         except (OSError, ValueError):
@@ -150,6 +153,10 @@ class Overlay(QWidget):
         self.elapsed_timer.setInterval(1000)
         self.elapsed_timer.timeout.connect(self.update_elapsed)
         self.elapsed_timer.start()
+        self.dock_timer = QTimer(self)
+        self.dock_timer.setInterval(2000)
+        self.dock_timer.timeout.connect(self.keep_taskbar_position)
+        self.dock_timer.start()
         self.tray = self.create_tray()
         self.apply_settings()
         self.move(int(self.settings['x']), int(self.settings['y']))
@@ -182,7 +189,8 @@ class Overlay(QWidget):
         scale = max(50, min(300, int(self.settings.get('scale', 100))))
         self.settings['scale'] = scale
         self.settings['opacity'] = max(30, min(100, int(self.settings.get('opacity', 60))))
-        s = scale / 100
+        taskbar = self.settings.get('interface') == 'taskbar'
+        s = 1.0 if taskbar else scale / 100
         self.setWindowOpacity(1.0)
         surface = QColor(TOKENS['surface'])
         translucent_surface = f'rgba({surface.red()}, {surface.green()}, {surface.blue()}, {round(self.settings["opacity"]*2.55)})'
@@ -200,12 +208,21 @@ class Overlay(QWidget):
             QPushButton:focus { border: 1px solid %(accent)s; }
             QPushButton:disabled { color: %(muted)s; }
             QPushButton#model { text-align: left; font-weight: 600; }
-        ''' % dict(TOKENS, surface=translucent_surface, radius=round(6*s), font=max(7, round(11*s)), pad=max(1, round(s))))
+        ''' % dict(TOKENS, surface=translucent_surface, radius=round(6*s), font=9 if taskbar else max(7, round(11*s)), pad=max(1, round(s))))
         self.stats.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(7, round(10*s))}px;')
         self.context.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(7, round(10*s))}px;')
         self.hardware.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: {max(6, round(9*s))}px;')
         for button in (self.stop, self.settings_button):
             button.setFixedSize(round(18*s), round(20*s))
+        self.layout.setEnabled(not taskbar)
+        if taskbar:
+            self.apply_taskbar_layout()
+            return
+        self.name.setStyleSheet('')
+        self.status.setStyleSheet('')
+        for label in (self.status, self.context, self.stats):
+            label.setMinimumWidth(0)
+            label.setMaximumWidth(16777215)
         screen = self.screen().availableGeometry()
         self.setFixedWidth(min(round(164*s), screen.width()))
         self.layout.activate()
@@ -217,21 +234,79 @@ class Overlay(QWidget):
         for label in (self.status, self.context, self.stats):
             label.setFixedWidth(person_left-self.layout.contentsMargins().left()-round(2*s))
         self.person.raise_()
+        self.move(int(self.settings['x']), int(self.settings['y']))
         self.clamp_position()
 
+    def taskbar_area(self):
+        screen = QApplication.primaryScreen()
+        full, available = screen.geometry(), screen.availableGeometry()
+        bottom = full.bottom()-available.bottom()
+        top = available.top()-full.top()
+        if bottom >= 24:
+            return full.left(), available.bottom()+1, full.width(), bottom
+        if top >= 24:
+            return full.left(), full.top(), full.width(), top
+        # Auto-hidden taskbar: position against the screen edge, without changing it.
+        return full.left(), full.bottom()-47, full.width(), 48
+
+    def apply_taskbar_layout(self):
+        left, top, screen_width, bar_height = self.taskbar_area()
+        width = min(max(180, int(self.settings.get('taskbar_width', 240))), screen_width)
+        height = min(44, bar_height)
+        self.setFixedSize(width, height)
+        self.frame.setGeometry(0, 0, width, height)
+        # Three very short lines fit a standard Windows taskbar; DPI scaling is Qt-native.
+        row = max(10, (height-4)//3)
+        self.name.setGeometry(4, 1, 78, row)
+        self.status.setFixedWidth(max(60, width-116))
+        self.status.setGeometry(84, 1, max(60, width-116), row)
+        for button, x in ((self.stop, width-29), (self.settings_button, width-15)):
+            button.setFixedSize(13, row)
+            button.setGeometry(x, 1, 13, row)
+        self.context.setFixedWidth(100)
+        self.context.setGeometry(4, row+1, 100, row)
+        self.stats.setFixedWidth(max(60, width-134))
+        self.stats.setGeometry(104, row+1, max(60, width-134), row)
+        self.hardware.setGeometry(4, row*2+1, width-36, row)
+        for widget in (self.name, self.status, self.context, self.stats):
+            widget.setStyleSheet(f'color: {TOKENS["muted"] if widget in (self.context,self.stats) else TOKENS["ink"]}; font-size: 9px;')
+        self.hardware.setStyleSheet(f'color: {TOKENS["muted"]}; font-size: 9px;')
+        self.person.setGeometry(width-29, row, 26, height-row-2)
+        self.person.raise_()
+        self.clamp_position()
+
+    def keep_taskbar_position(self):
+        if self.settings.get('interface') != 'taskbar' or not self.isVisible():
+            return
+        self.clamp_position()
+        if sys.platform == 'win32':
+            import ctypes
+            from ctypes import wintypes
+            position = ctypes.windll.user32.SetWindowPos
+            position.argtypes = [wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
+            position.restype = wintypes.BOOL
+            position(int(self.winId()), wintypes.HWND(-1), 0, 0, 0, 0, 0x0013)
+
     def clamp_position(self):
+        if self.settings.get('interface') == 'taskbar':
+            left, top, width, height = self.taskbar_area()
+            offset = max(0, min(int(self.settings.get('taskbar_offset',136)), width-self.width()))
+            self.move(left+offset, top+max(0,(height-self.height())//2))
+            return
         area = self.screen().availableGeometry()
         self.move(max(area.left(), min(self.x(), area.right()-self.width()+1)),
                   max(area.top(), min(self.y(), area.bottom()-self.height()+1)))
 
     def save(self):
-        self.settings.update(x=self.x(), y=self.y())
+        if self.settings.get('interface') != 'taskbar':
+            self.settings.update(x=self.x(), y=self.y())
         self.settings.pop('work_session', None)
         temp = SETTINGS.with_suffix('.tmp')
         temp.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding='utf-8')
         temp.replace(SETTINGS)
 
     def refresh(self, data):
+        count = lambda value: number(value, short=self.settings.get('interface') == 'taskbar')
         hw = data.get('hardware', {})
         percent = lambda value: '—' if value is None else f'{value:.0f}%'
         pieces = []
@@ -269,8 +344,12 @@ class Overlay(QWidget):
             if p.get('task', -1) >= 0 and p.get('incoming') is not None:
                 self.last_request[cache_key] = p
             stats = p if p.get('task', -1) >= 0 else self.last_request.get(cache_key, p)
-            self.context.setText(f'К ≈{number(stats.get("used"))} / {number(p.get("capacity"))}')
-            self.stats.setText(f'Вх {number(stats.get("incoming"))}  ·  Вых {number(stats.get("outgoing"))}')
+            self.context.setText(f'К ≈{count(stats.get("used"))} / {count(p.get("capacity"))}')
+            if self.settings.get('interface') == 'taskbar':
+                self.stats.setText(f'↓{count(stats.get("incoming"))} ↑{count(stats.get("outgoing"))}')
+            else:
+                self.stats.setText(f'Вх {count(stats.get("incoming"))}  ·  Вых {count(stats.get("outgoing"))}')
+            self.stats.setToolTip(f'Принято: {number(stats.get("incoming"))} токенов. Выдано: {number(stats.get("outgoing"))} токенов.\nТекущий или последний наблюдавшийся запрос.')
             self.tray.setToolTip(f'{p["name"]} · {p["state"]}')
             self.status.setToolTip('Думает: обработка входного контекста. Работает: генерация токенов.\n'
                                    'Таймер задания OpenCode: от начала до завершения, включая инструменты и паузы.\n'
@@ -378,6 +457,17 @@ class Overlay(QWidget):
         dlg.setStyleSheet('QWidget { background: #303b46; color: #f2f4f6; font: 10pt "Segoe UI"; }'
                           'QPushButton, QSpinBox { background: #4a5865; padding: 5px; }')
         form = QFormLayout(dlg)
+        interface = QComboBox()
+        interface.addItem('Компактный виджет', 'compact')
+        interface.addItem('Полоса в панели задач', 'taskbar')
+        interface.setCurrentIndex(1 if self.settings.get('interface') == 'taskbar' else 0)
+        interface.currentIndexChanged.connect(lambda index: self.setting_changed('interface', interface.itemData(index)))
+        form.addRow('Интерфейс', interface)
+        width = QSpinBox()
+        width.setRange(180, 600)
+        width.setValue(int(self.settings.get('taskbar_width',240)))
+        width.valueChanged.connect(lambda value: self.setting_changed('taskbar_width', value))
+        form.addRow('Ширина полосы, px', width)
         for label, key, low, high in [('Масштаб, %', 'scale', 50, 300), ('Непрозрачность фона, %', 'opacity', 30, 100)]:
             row = QHBoxLayout()
             slider = QSlider(Qt.Orientation.Horizontal)
@@ -392,10 +482,12 @@ class Overlay(QWidget):
             row.addWidget(slider)
             row.addWidget(spin)
             form.addRow(label, row)
-        help_label = QLabel('Ctrl + колесо — масштаб. Перетаскивай за строку счётчиков.\n'
+        help_label = QLabel('Масштаб — для компактного вида; полоса подстраивается под панель.\n'
+                            'Полосу можно сдвинуть по горизонтали за строку счётчиков.\n'
+                            'Ctrl + колесо — масштаб. Перетаскивай за строку счётчиков.\n'
                             'Кнопка ■ выгружает модель. Закрытие виджета оставляет сервер работать.')
         form.addRow(help_label)
-        reset = QPushButton('Вернуть в левый верхний угол')
+        reset = QPushButton('Вернуть положение по умолчанию')
         reset.clicked.connect(self.reset_position)
         form.addRow(reset)
         auto = QCheckBox('Запускать виджет при входе в Windows')
@@ -414,6 +506,10 @@ class Overlay(QWidget):
         dlg.finished.connect(self.settings_closed)
         dlg.resize(460, 240)
         dlg.show()
+        if self.settings.get('interface') == 'taskbar':
+            area = dlg.screen().availableGeometry()
+            dlg.move(max(area.left(),min(self.x(),area.right()-dlg.width()+1)),
+                     max(area.top(),area.bottom()-dlg.height()-12))
 
     def settings_closed(self):
         self.save()
@@ -425,6 +521,11 @@ class Overlay(QWidget):
         self.save()
 
     def reset_position(self):
+        if self.settings.get('interface') == 'taskbar':
+            self.settings['taskbar_offset'] = 136
+            self.clamp_position()
+            self.save()
+            return
         area = QApplication.primaryScreen().availableGeometry()
         self.move(area.left()+16, area.top()+16)
         self.save()
@@ -447,7 +548,12 @@ class Overlay(QWidget):
 
     def mouseMoveEvent(self, event):
         if self.drag_start is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.move(event.globalPosition().toPoint() - self.drag_start)
+            target = event.globalPosition().toPoint() - self.drag_start
+            if self.settings.get('interface') == 'taskbar':
+                self.settings['taskbar_offset'] = target.x()-self.taskbar_area()[0]
+                self.clamp_position()
+            else:
+                self.move(target)
 
     def mouseReleaseEvent(self, event):
         self.drag_start = None

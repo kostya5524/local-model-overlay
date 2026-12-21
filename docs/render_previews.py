@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
         hardware.update(ram_used=16*1024**3, ram_total=32*1024**3,
                         vram_used=3072, vram_total=4096)
         window.refresh(dict(profiles=[], servers=servers, hardware=hardware))
+        if filename == 'working':
+            taskbar_demo = dict(profiles=[], servers=servers, hardware=hardware)
         window.person.timer.stop()
         window.elapsed_timer.stop()
         for tick in range(24):
@@ -74,5 +76,9 @@ with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(
     app.processEvents()
     capture_widget(window.dialog).save(str(OUTPUT / 'settings.png'))
     window.dialog.accept()
+    window.setting_changed('interface','taskbar')
+    window.refresh(taskbar_demo)
+    app.processEvents()
+    capture_widget(window).save(str(OUTPUT / 'taskbar.png'))
     window.close()
 print('Exported own widget only; desktop and user files were never captured.')
