@@ -8,6 +8,31 @@ import psutil
 import backend
 from PySide6.QtWidgets import QApplication
 import main
+import window_visibility
+
+
+class WindowOrderTests(unittest.TestCase):
+    def test_only_repair_when_explorer_directly_covers_widget(self):
+        user = Mock()
+        user.IsWindowVisible.return_value = True
+        user.GetWindow.return_value = 20
+        user.SetWindowPos.return_value = 1
+        def class_name(hwnd, buffer, size):
+            buffer.value = self.covering_class
+            return len(buffer.value)
+        user.GetClassNameW.side_effect = class_name
+        with patch.object(window_visibility.sys,'platform','win32'), \
+             patch.object(window_visibility.ctypes,'windll',Mock(user32=user),create=True):
+            for name in ('Shell_TrayWnd','Shell_SecondaryTrayWnd'):
+                self.covering_class = name
+                self.assertTrue(window_visibility.restore_above_taskbar(10))
+            self.assertEqual(user.SetWindowPos.call_count,2)
+            for name in ('ScreenClippingHost','Chrome_WidgetWin_1','Qt6111QWindowToolSaveBits'):
+                self.covering_class = name
+                self.assertFalse(window_visibility.restore_above_taskbar(10))
+            user.GetWindow.return_value = 0
+            self.assertFalse(window_visibility.restore_above_taskbar(10))
+            self.assertEqual(user.SetWindowPos.call_count,2)
 
 
 class BackendTests(unittest.TestCase):

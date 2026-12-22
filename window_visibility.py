@@ -7,6 +7,31 @@ from ctypes import wintypes
 SHELL_CLASSES = {'Progman','WorkerW','Shell_TrayWnd','Shell_SecondaryTrayWnd'}
 
 
+def restore_above_taskbar(overlay_handle):
+    """Repair Explorer covering the strip, without jumping over other overlays."""
+    if sys.platform != 'win32':
+        return False
+    user = ctypes.windll.user32
+    user.GetWindow.argtypes = [wintypes.HWND,wintypes.UINT]
+    user.GetWindow.restype = wintypes.HWND
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.GetClassNameW.argtypes = [wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+    hwnd = user.GetWindow(overlay_handle,3)  # GW_HWNDPREV: immediately above.
+    while hwnd and not user.IsWindowVisible(hwnd):
+        hwnd = user.GetWindow(hwnd,3)
+    if not hwnd:
+        return False
+    name = ctypes.create_unicode_buffer(256)
+    user.GetClassNameW(hwnd,name,256)
+    if name.value not in {'Shell_TrayWnd','Shell_SecondaryTrayWnd'}:
+        return False
+    position = user.SetWindowPos
+    position.argtypes = [wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,
+                         ctypes.c_int,ctypes.c_int,wintypes.UINT]
+    position.restype = wintypes.BOOL
+    return bool(position(overlay_handle,wintypes.HWND(-1),0,0,0,0,0x0013))
+
+
 def covers_monitor(rect, monitor, tolerance=3):
     return (abs(rect.left-monitor.left) <= tolerance
             and abs(rect.top-monitor.top) <= tolerance

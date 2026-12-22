@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBox
 import backend
 from character import MiniPerson
 from work_timer import WorkTimer
-from window_visibility import foreground_is_fullscreen
+from window_visibility import foreground_is_fullscreen, restore_above_taskbar
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = ROOT / 'settings.json'
@@ -223,6 +223,8 @@ class Overlay(QWidget):
             self.fullscreen_hidden = False
             self.clamp_position()
             self.show()  # Do not activate or steal focus from the video/browser.
+        if not blocked and self.isVisible() and self.settings.get('interface') == 'taskbar':
+            restore_above_taskbar(int(self.winId()))
 
     def apply_settings(self):
         scale = max(50, min(300, int(self.settings.get('scale', 100))))
