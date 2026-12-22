@@ -34,7 +34,7 @@ def capture_widget(widget):
     return canvas
 
 
-with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(temp)/'settings.json'):
+with tempfile.TemporaryDirectory() as temp, patch.object(main, 'SETTINGS', Path(temp)/'settings.json'), patch.object(main,'foreground_is_fullscreen',return_value=False):
     window = main.Overlay(start_monitor=False)
     window.settings.update(scale=200, opacity=80, x=16, y=16)
     window.apply_settings()

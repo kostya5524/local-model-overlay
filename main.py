@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBox
 import backend
 from character import MiniPerson
 from work_timer import WorkTimer
+from window_visibility import foreground_is_fullscreen
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = ROOT / 'settings.json'
@@ -89,7 +90,7 @@ class Overlay(QWidget):
         super().__init__()
         self.settings = dict(scale=100, opacity=60, x=16, y=16,
                              interface='compact', taskbar_width=240, taskbar_offset=136,
-                             taskbar_background=False)
+                             taskbar_background=False, hide_fullscreen=True)
         try:
             self.settings.update(json.loads(SETTINGS.read_text(encoding='utf-8')))
         except (OSError, ValueError):
@@ -100,11 +101,14 @@ class Overlay(QWidget):
         self.last_request = {}
         self.drag_start = None
         self.dialog = None
+        self.user_hidden = False
+        self.fullscreen_hidden = False
         self.work_timer = WorkTimer()
         self.state_text = ''
         self.setWindowTitle('Локальные модели')
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.frame = QWidget(self)
         self.frame.setObjectName('panel')
         self.person = MiniPerson(self.frame)
@@ -163,6 +167,10 @@ class Overlay(QWidget):
         self.dock_timer.setInterval(2000)
         self.dock_timer.timeout.connect(self.keep_taskbar_position)
         self.dock_timer.start()
+        self.visibility_timer = QTimer(self)
+        self.visibility_timer.setInterval(400)
+        self.visibility_timer.timeout.connect(self.update_visibility)
+        self.visibility_timer.start()
         self.tray = self.create_tray()
         self.apply_settings()
         self.move(int(self.settings['x']), int(self.settings['y']))
@@ -176,7 +184,7 @@ class Overlay(QWidget):
         tray = QSystemTrayIcon(icon, self)
         menu = QMenu()
         menu.addAction('Показать виджет', self.reveal)
-        menu.addAction('Скрыть виджет', self.hide)
+        menu.addAction('Скрыть виджет', self.hide_to_tray)
         menu.addAction('Настройки', self.open_settings)
         menu.addSeparator()
         menu.addAction('Закрыть виджет', self.close)
@@ -187,9 +195,34 @@ class Overlay(QWidget):
         return tray
 
     def reveal(self):
+        self.user_hidden = False
+        self.fullscreen_hidden = False
         self.clamp_position()
         self.show()
-        self.raise_()
+        self.update_visibility()
+        if self.isVisible():
+            self.raise_()
+
+    def hide_to_tray(self):
+        self.user_hidden = True
+        self.fullscreen_hidden = False
+        self.hide()
+
+    def update_visibility(self):
+        if self.user_hidden:
+            return
+        try:
+            blocked = self.settings.get('hide_fullscreen',True) and foreground_is_fullscreen(int(self.winId()))
+        except (OSError,AttributeError):
+            return
+        if blocked:
+            if self.isVisible():
+                self.fullscreen_hidden = True
+                self.hide()
+        elif self.fullscreen_hidden:
+            self.fullscreen_hidden = False
+            self.clamp_position()
+            self.show()  # Do not activate or steal focus from the video/browser.
 
     def apply_settings(self):
         scale = max(50, min(300, int(self.settings.get('scale', 100))))
@@ -326,16 +359,10 @@ class Overlay(QWidget):
         super().leaveEvent(event)
 
     def keep_taskbar_position(self):
+        self.update_visibility()
         if self.settings.get('interface') != 'taskbar' or not self.isVisible():
             return
         self.clamp_position()
-        if sys.platform == 'win32':
-            import ctypes
-            from ctypes import wintypes
-            position = ctypes.windll.user32.SetWindowPos
-            position.argtypes = [wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT]
-            position.restype = wintypes.BOOL
-            position(int(self.winId()), wintypes.HWND(-1), 0, 0, 0, 0, 0x0013)
 
     def clamp_position(self):
         if self.settings.get('interface') == 'taskbar':
@@ -530,6 +557,10 @@ class Overlay(QWidget):
         background.setChecked(bool(self.settings.get('taskbar_background',False)))
         background.toggled.connect(lambda value:self.setting_changed('taskbar_background',value))
         form.addRow(background)
+        fullscreen = QCheckBox('Скрывать поверх полноэкранных окон')
+        fullscreen.setChecked(bool(self.settings.get('hide_fullscreen',True)))
+        fullscreen.toggled.connect(lambda value:self.setting_changed('hide_fullscreen',value))
+        form.addRow(fullscreen)
         for label, key, low, high in [('Масштаб, %', 'scale', 50, 300), ('Непрозрачность фона, %', 'opacity', 30, 100)]:
             row = QHBoxLayout()
             slider = QSlider(Qt.Orientation.Horizontal)
@@ -629,7 +660,7 @@ class Overlay(QWidget):
     def contextMenuEvent(self, event):
         menu = QMenu(self)
         menu.addAction('Настройки', self.open_settings)
-        menu.addAction('Скрыть в трей', self.hide)
+        menu.addAction('Скрыть в трей', self.hide_to_tray)
         menu.addAction('Закрыть виджет', self.close)
         menu.exec(event.globalPos())
 

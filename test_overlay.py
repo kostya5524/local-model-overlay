@@ -146,6 +146,38 @@ class UITests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_fullscreen_auto_hide_restore_and_manual_hide(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(main,'SETTINGS',Path(folder)/'settings.json'), patch.object(main,'foreground_is_fullscreen',return_value=False) as fullscreen:
+            window=main.Overlay(start_monitor=False)
+            window.show()
+            fullscreen.return_value=True
+            window.update_visibility()
+            self.assertFalse(window.isVisible())
+            self.assertTrue(window.fullscreen_hidden)
+            fullscreen.return_value=False
+            window.update_visibility()
+            self.assertTrue(window.isVisible())
+            window.hide_to_tray()
+            window.update_visibility()
+            self.assertFalse(window.isVisible())
+            window.reveal()
+            self.assertTrue(window.isVisible())
+            fullscreen.return_value=True
+            window.update_visibility()
+            window.settings['hide_fullscreen']=False
+            window.update_visibility()
+            self.assertTrue(window.isVisible())
+            window.close()
+
+    def test_fullscreen_rectangle_vs_maximized_window(self):
+        from ctypes import wintypes
+        from window_visibility import covers_monitor
+        monitor=wintypes.RECT(0,0,1920,1080)
+        self.assertTrue(covers_monitor(wintypes.RECT(0,0,1920,1080),monitor))
+        self.assertTrue(covers_monitor(wintypes.RECT(-2,-2,1922,1082),monitor))
+        self.assertFalse(covers_monitor(wintypes.RECT(0,0,1920,1032),monitor))
+        self.assertFalse(covers_monitor(wintypes.RECT(1920,0,3840,1080),monitor))
+
     def test_taskbar_mode_fits_and_restores_compact_position(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(main,'SETTINGS',Path(folder)/'settings.json'):
             window = main.Overlay(start_monitor=False)
